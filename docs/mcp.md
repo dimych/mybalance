@@ -8,9 +8,9 @@ answers:
   - which MCP tools exist, what arguments they take and what they return
   - how amounts, currencies, categories and dates must be passed to the tools
   - how tool errors look and when a bulk add is rolled back
-  - why the MCP endpoint has no token and what protects it
-related: [README.md, docs/spec.md]
-source_files: [src/server/mcp.ts, src/app/api/mcp/route.ts, src/server/services/, src/proxy.ts, src/lib/api-types.ts, .mcp.json, e2e/mcp.spec.ts]
+  - how MCP is authorized locally (anonymous) and on the deployed app (admin bearer token)
+related: [README.md, docs/spec.md, docs/deploy.md]
+source_files: [src/server/mcp.ts, src/app/api/mcp/route.ts, src/server/services/, src/proxy.ts, src/server/auth/settings.ts, src/lib/api-types.ts, .mcp.json, e2e/mcp.spec.ts]
 last_reviewed: 2026-12-23
 ---
 
@@ -21,17 +21,25 @@ last_reviewed: 2026-12-23
 MyBalance exposes an MCP server so an AI agent can read the forecast and manage wallets, payments and
 income sources without SQL or the UI. It is a Streamable HTTP endpoint inside the Next.js app at
 `http://127.0.0.1:3000/api/mcp`. Every tool is a thin adapter over the same service layer as the REST API,
-so the agent gets exactly the same validation and numbers as the web pages. This document covers connecting,
-the 17 tools, data rules, errors, examples and security.
+so the agent gets exactly the same validation and numbers as the web pages. Locally the endpoint is anonymous;
+on the deployed app it requires an admin bearer token. This document covers connecting, the 17 tools, data rules,
+errors, examples and authorization.
 
 ## Connection
 
-The endpoint only works while the app is running (`pnpm dev` or `pnpm start`), and only on this machine.
+Local app (anonymous, only while `pnpm dev` / `pnpm start` runs, only on this machine):
 
 | Option | How | Scope |
 |---|---|---|
 | Project config | `.mcp.json` in the repo root already registers `mybalance`; start Claude Code in the repo folder and approve the server | this folder only |
 | User config | `claude mcp add --transport http --scope user mybalance http://127.0.0.1:3000/api/mcp` | every folder |
+
+Deployed app (needs the admin token `MCP_TOKEN` from Dokploy, see [docs/deploy.md](deploy.md)):
+
+```bash
+claude mcp add --transport http --scope user mybalance-prod https://mybalance.example.com/api/mcp \
+  --header "Authorization: Bearer <MCP_TOKEN>"
+```
 
 Check the connection in Claude Code with `/mcp`: `mybalance` should be connected, with 17 tools
 (named `mcp__mybalance__<tool>` inside Claude Code).
@@ -183,16 +191,20 @@ Not enough money from Sep 2027 — short by $1,391.28
 
 ## Auth
 
-There is no token or login, by design (single-user app on the owner's machine):
+**Local (anonymous mode, `AUTH_ENABLED` unset).** No token or login, by design:
 
 - Next.js listens on `127.0.0.1` only (`next dev -H 127.0.0.1`), so nothing on the network can reach the endpoint.
 - `src/proxy.ts` guards `/api/*`, including `/api/mcp`: the `Host` header must be a loopback name
   (blocks DNS rebinding), a cross-site `Origin` is rejected (blocks CSRF from web pages), and request bodies
   must be `application/json`.
-- A token would add little: any local process can already reach Postgres on `127.0.0.1:55440` with the
-  dev credentials from `.env`.
 
-Do not expose port 3000 (or the app behind a tunnel/reverse proxy) without adding authentication first.
+**Deployed (auth mode, `AUTH_ENABLED=1` in the Docker image).** `/api/mcp` requires
+`Authorization: Bearer <MCP_TOKEN>` (admin token from the Dokploy environment, compared in constant time).
+Without it the endpoint answers `401` with `WWW-Authenticate: Bearer`. The Google sign-in used by the web UI is
+not used for MCP. The same token also works for the REST API (`/api/*`), which otherwise needs a Google session
+with an allowed email. The `Origin` and JSON checks stay on in both modes.
+
+Rotate the token by changing `MCP_TOKEN` in Dokploy, redeploying and updating the `--header` in Claude Code.
 
 ## Versioning and compatibility
 

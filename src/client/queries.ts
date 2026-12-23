@@ -12,6 +12,7 @@ import type {
   WalletDto,
   WalletsResponse,
 } from "@/lib/api-types";
+import type { MeResponse } from "@/app/api/me/route";
 import { api, qs } from "./api";
 
 export type PaymentFilters = { month?: string; categoryId?: number; tag?: string; status?: "paid" | "unpaid" };
@@ -33,6 +34,7 @@ export const queries = {
   categories: () => queryOptions({ queryKey: ["categories"], queryFn: () => api.get<CategoryDto[]>("/api/categories") }),
   tags: () => queryOptions({ queryKey: ["tags"], queryFn: () => api.get<string[]>("/api/tags") }),
   rates: () => queryOptions({ queryKey: ["rates"], queryFn: () => api.get<RatesDto>("/api/rates") }),
+  me: () => queryOptions({ queryKey: ["me"], queryFn: () => api.get<MeResponse>("/api/me"), staleTime: 5 * 60_000 }),
 };
 
 /**

@@ -1,0 +1,13 @@
+# Never send local data or secrets into the image build context
+.env
+.env.*
+data/
+.git/
+node_modules/
+.next/
+test-results/
+playwright-report/
+e2e/
+*.tsbuildinfo
+.idea/
+.DS_Store

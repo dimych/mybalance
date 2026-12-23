@@ -9,7 +9,7 @@ answers:
   - which currencies are supported and where exchange rates come from
   - what fields wallets, payments and income sources have
   - which technical decisions were made and why
-related: [README.md, docs/mcp.md]
+related: [README.md, docs/mcp.md, docs/deploy.md]
 source_files: [src/lib/forecast.ts, src/lib/currencies.ts, src/server/services/, src/proxy.ts]
 last_reviewed: 2026-12-23
 ---
@@ -19,7 +19,7 @@ last_reviewed: 2026-12-23
 
 Product rules agreed in the design interview (2026-12-22, updated 2026-12-23): what each page does, how the forecast rolls the balance forward and treats overdue, paid payments and monthly income, the supported currencies and rate sources, and the technical decisions (service layer, REST API, MCP, localhost-only binding, PostgreSQL, money in minor units).
 
-Personal home-finance forecaster. Single user, runs locally, no auth.
+Personal home-finance forecaster for one household. Runs locally without a login, or deployed behind a Google sign-in.
 It does **not** track income/expense history. It answers one question:
 *"With the money I have now, can I pay everything I planned — and from which month will I not?"*
 
@@ -97,8 +97,12 @@ The list lives in `src/lib/currencies.ts`. Fiat amounts have 2 decimals; BTC has
 - Layers (decided 2026-12-23): **service layer** (`src/server/services`) holds all business rules and validation;
   a **REST API** (Route Handlers, `/api/*`) and an **MCP server** (Streamable HTTP, `/api/mcp`) are thin adapters over it;
   the **frontend** uses TanStack Query against the REST API (no Server Actions).
-- No auth by design: Next.js and Postgres listen on `127.0.0.1` only; `src/proxy.ts` rejects non-loopback Host,
+- Local runs: no auth by design — Next.js and Postgres listen on `127.0.0.1` only; `src/proxy.ts` rejects non-loopback Host,
   cross-site Origin and non-JSON bodies on `/api/*` (DNS rebinding / CSRF).
+- Deployed (decided 2026-12-23): Dokploy, image from GHCR, deployed on every push to `main` after all tests pass.
+  Login with Google via Better Auth (stateless, no auth tables) limited to the Gmail list in `ALLOWED_EMAILS`;
+  MCP (and scripts) use an admin bearer token `MCP_TOKEN` — Google OAuth for MCP was considered and postponed.
+  The image fails closed: without the auth variables it does not start.
 - PostgreSQL 17 in Docker (`docker-compose.yml`, dev port 55440, data in `./data/postgres`, git-ignored; `docker-compose.test.yml`, test port 55441).
 - Drizzle ORM + drizzle-kit migrations.
 - Money is stored as integer minor units (cents; satoshi for BTC). Dates are `date` columns (`YYYY-MM-DD`), computed in the machine's local time zone.

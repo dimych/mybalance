@@ -1,0 +1,144 @@
+# Production deploy: tests → Docker image → GHCR → Dokploy redeploy.
+# Runs on every push to main, or manually (Actions → Run workflow). See docs/deploy.md.
+#
+# Image: ghcr.io/<owner>/<repo>:production (+ :sha-<short>, :latest).
+# Dokploy pulls it via the Docker provider; the Deploy Webhook URL (token inside) is stored as
+# the repo secret PRD_DOKPLOY_DEPLOY_WEBHOOK.
+
+name: DEPLOY PROD (GHCR → Dokploy)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Never run two production deploys at once: a new push waits for the current one.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      # Test Postgres via docker compose + Google Chrome preinstalled on ubuntu-latest (channel: chrome).
+      - run: pnpm test:e2e
+
+  build-and-deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=sha
+            type=raw,value=production
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./deploy/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Ask Dokploy to redeploy (pull the fresh :production image).
+      # Dokploy validates the event strictly (HTTP 400 on a partial payload), so we send a full
+      # GitHub-like push payload; the commit subject becomes the deployment title in Dokploy.
+      - name: Trigger Dokploy deployment
+        env:
+          WEBHOOK_URL: ${{ secrets.PRD_DOKPLOY_DEPLOY_WEBHOOK }}
+          REPO_FULL: ${{ github.repository }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_ID: ${{ github.event.repository.id }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::error::Secret PRD_DOKPLOY_DEPLOY_WEBHOOK is empty — set it in repo Settings → Secrets and variables → Actions"
+            exit 1
+          fi
+
+          REPO_NAME="${REPO_FULL##*/}"
+          DEFAULT_BRANCH="${DEFAULT_BRANCH:-$REF_NAME}"
+          REPO_ID="${REPO_ID:-0}"
+          REPO_PRIVATE="${REPO_PRIVATE:-false}"
+          SUBJECT="$(git log -1 --pretty=%s 2>/dev/null || true)"
+          TITLE="production: ${SUBJECT:-manual deploy ${SHA:0:7}}"
+          TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          COMMIT_URL="${SERVER_URL}/${REPO_FULL}/commit/${SHA}"
+
+          PAYLOAD="$(jq -nc \
+            --arg ref "$REF" --arg sha "$SHA" --arg title "$TITLE" --arg ts "$TS" --arg url "$COMMIT_URL" \
+            --arg actor "$ACTOR" --arg owner "$REPO_OWNER" --arg name "$REPO_NAME" --arg full "$REPO_FULL" \
+            --arg def "$DEFAULT_BRANCH" --arg server "$SERVER_URL" \
+            --argjson id "$REPO_ID" --argjson private "$REPO_PRIVATE" \
+            '{
+              ref: $ref,
+              before: "0000000000000000000000000000000000000000",
+              after: $sha,
+              repository: {
+                id: $id, name: $name, full_name: $full, private: $private, default_branch: $def,
+                owner: { name: $owner, login: $owner },
+                html_url: ($server + "/" + $full), clone_url: ($server + "/" + $full + ".git")
+              },
+              pusher: { name: $actor },
+              sender: { login: $actor },
+              head_commit: { id: $sha, message: $title, timestamp: $ts, url: $url,
+                             author: { name: $actor }, committer: { name: $actor } },
+              commits: [ { id: $sha, message: $title, timestamp: $ts, url: $url,
+                           author: { name: $actor }, committer: { name: $actor } } ]
+            }')"
+
+          HTTP_CODE=$(curl -sS -o /tmp/dokploy-resp.txt -w '%{http_code}' -X POST "$WEBHOOK_URL" \
+            -H "X-GitHub-Event: push" -H "Content-Type: application/json" -d "$PAYLOAD")
+          echo "Dokploy webhook → HTTP $HTTP_CODE"
+          echo "Response body: $(cat /tmp/dokploy-resp.txt)"
+          if [ "$HTTP_CODE" -ge 400 ]; then
+            echo "::error::Dokploy webhook returned HTTP $HTTP_CODE — see the response body above"
+            exit 1
+          fi

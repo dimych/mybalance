@@ -9,15 +9,16 @@ answers:
   - which REST endpoints exist and what they accept
   - how to connect to the MCP server and which tools it has
   - where each layer of the code lives
-related: [docs/spec.md, docs/mcp.md]
-source_files: [src/server/services/, src/app/api/, src/server/mcp.ts, src/proxy.ts, src/client/, docker-compose.yml, package.json]
+  - how the app is deployed and how login works
+related: [docs/spec.md, docs/mcp.md, docs/deploy.md]
+source_files: [src/server/services/, src/app/api/, src/server/mcp.ts, src/proxy.ts, src/server/auth/, src/client/, docker-compose.yml, deploy/Dockerfile, .github/workflows/deploy-prod-dokploy.yaml, package.json]
 last_reviewed: 2026-12-23
 ---
 # MyBalance
 
 ## Summary
 
-Developer guide for MyBalance, a local single-user home-finance forecaster built on Next.js and PostgreSQL. It covers local setup, the layered architecture (service layer with REST API and MCP adapters), the REST endpoint list, MCP connection and tool names, tests, schema migrations and the code layout.
+Developer guide for MyBalance, a local single-user home-finance forecaster built on Next.js and PostgreSQL. It covers local setup, the layered architecture (service layer with REST API and MCP adapters), the REST endpoint list, MCP connection and tool names, deployment and login, tests, schema migrations and the code layout.
 
 Personal home-finance forecaster: *with the money I have now, can I pay everything I planned — and from which month will I not?*
 
@@ -50,7 +51,10 @@ src/proxy.ts guards /api/*: loopback Host only, no cross-site Origin, JSON bodie
 ```
 
 All business rules live in the service layer; route handlers and MCP tools are thin adapters.
-The app has no login by design — it listens on `127.0.0.1` only (Next.js and Postgres).
+
+**Login.** Local runs are anonymous and listen on `127.0.0.1` only (Next.js and Postgres).
+The deployed Docker image (`AUTH_ENABLED=1`) requires a Google sign-in (Better Auth) for an email in
+`ALLOWED_EMAILS`; MCP and scripts use the admin bearer token `MCP_TOKEN`.
 
 ## REST API
 
@@ -86,15 +90,21 @@ Tools: `get_forecast`, `get_rates`, `list_wallets`, `add_wallet`, `update_wallet
 `list_payments`, `add_payments` (bulk, all-or-nothing), `update_payment`, `delete_payment`,
 `copy_payment_forward`, `list_categories`, `delete_category`.
 
+## Deploy
+
+Push to `main` → GitHub Actions runs all tests, builds `deploy/Dockerfile`, pushes `ghcr.io/dimych/mybalance:production`
+and triggers the Dokploy webhook. One-time setup (Dokploy, Google OAuth client, env vars, webhook secret) and
+operations: [docs/deploy.md](docs/deploy.md).
+
 ## Tests
 
 ```bash
 pnpm test        # unit tests (Vitest): forecast math, money/date helpers
-pnpm test:e2e    # starts test Postgres (port 55441, tmpfs), migrates it, builds the app and runs Playwright (UI, REST API, MCP)
+pnpm test:e2e    # test Postgres (port 55441, tmpfs) + migrations + build, then Playwright (UI, REST API, MCP, auth mode)
 pnpm test:all    # both
 ```
 
-E2E tests use the locally installed Google Chrome (`channel: "chrome"`), so no Playwright browser download is needed. They never call the rates API (`RATES_OFFLINE=1` in `.env.test`, rates are seeded).
+E2E tests use the locally installed Google Chrome (`channel: "chrome"`), so no Playwright browser download is needed. They never call the rates API (`RATES_OFFLINE=1` in `.env.test`, rates are seeded). Two servers run from one build: anonymous on port 3100 and auth mode (`AUTH_ENABLED=1`, fake Google credentials) on port 3101.
 
 ## Schema changes
 
@@ -112,11 +122,14 @@ src/server/services/  business logic + validation: wallets, income, payments, ca
 src/server/http.ts    route-handler wrapper (JSON, errors)
 src/server/mcp.ts     MCP tools over the services
 src/app/api/          REST route handlers
-src/proxy.ts          /api guard (Host, Origin, Content-Type)
+src/proxy.ts          request guard: anonymous localhost mode / Google session + bearer token in auth mode
+src/server/auth/      Better Auth (Google, stateless) + allow-list and token checks
+src/instrumentation*  startup: required auth env check, migrations (RUN_MIGRATIONS=1)
+deploy/Dockerfile     production image (standalone); workflow in .github/workflows/
 src/client/           fetch client + TanStack Query options and mutations
 src/lib/              shared pure code: forecast math, money, dates, currencies, API types
 src/app/              pages (client views on TanStack Query)
 e2e/                  Playwright tests: UI, API, MCP
 ```
 
-> No authentication by design: it is a single-user app meant to run on your own machine.
+> Local runs have no authentication by design; the deployed image always requires a login (see docs/deploy.md).
