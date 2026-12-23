@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: mybalance-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mybalance
+      POSTGRES_PASSWORD: mybalance
+      POSTGRES_DB: mybalance
+    ports:
+      - "127.0.0.1:55440:5432"
+    volumes:
+      # Data lives in the project folder (git-ignored), not in a Docker volume.
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mybalance -d mybalance"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
