@@ -1,4 +1,23 @@
+---
+type: spec
+status: active
+system: mybalance
+entities: [forecast, wallets, payments, income-sources, categories, currencies, exchange-rates]
+answers:
+  - what the forecast table shows for past, current and future months
+  - how overdue, paid payments and monthly income affect the forecast
+  - which currencies are supported and where exchange rates come from
+  - what fields wallets, payments and income sources have
+  - which technical decisions were made and why
+related: [README.md, docs/mcp.md]
+source_files: [src/lib/forecast.ts, src/lib/currencies.ts, src/server/services/, src/proxy.ts]
+last_reviewed: 2026-12-23
+---
 # MyBalance — product spec
+
+## Summary
+
+Product rules agreed in the design interview (2026-12-22, updated 2026-12-23): what each page does, how the forecast rolls the balance forward and treats overdue, paid payments and monthly income, the supported currencies and rate sources, and the technical decisions (service layer, REST API, MCP, localhost-only binding, PostgreSQL, money in minor units).
 
 Personal home-finance forecaster. Single user, runs locally, no auth.
 It does **not** track income/expense history. It answers one question:

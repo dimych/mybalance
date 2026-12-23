@@ -15,3 +15,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Documentation
+- The documentation map is `docs/INDEX.md` — scan it before searching docs manually.
+- Every `.md`/`.puml` doc carries metadata (YAML frontmatter / `'` comment header).
+- Rule: creating, editing, or deleting any documentation file requires updating its
+  metadata (`last_reviewed` at minimum) and its entry in `docs/INDEX.md` in the same
+  change. A doc change without an index update is incomplete. Use `/in-docs-write`.

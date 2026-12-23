@@ -1,4 +1,23 @@
+---
+type: guide
+status: active
+system: mybalance
+entities: [forecast, wallets, payments, income-sources, rest-api, mcp-server, postgres]
+answers:
+  - how to run the app and its database locally
+  - how to run unit and e2e tests
+  - which REST endpoints exist and what they accept
+  - how to connect to the MCP server and which tools it has
+  - where each layer of the code lives
+related: [docs/spec.md, docs/mcp.md]
+source_files: [src/server/services/, src/app/api/, src/server/mcp.ts, src/proxy.ts, src/client/, docker-compose.yml, package.json]
+last_reviewed: 2026-12-23
+---
 # MyBalance
+
+## Summary
+
+Developer guide for MyBalance, a local single-user home-finance forecaster built on Next.js and PostgreSQL. It covers local setup, the layered architecture (service layer with REST API and MCP adapters), the REST endpoint list, MCP connection and tool names, tests, schema migrations and the code layout.
 
 Personal home-finance forecaster: *with the money I have now, can I pay everything I planned — and from which month will I not?*
 
@@ -60,6 +79,7 @@ curl -s -X POST http://127.0.0.1:3000/api/payments -H 'Content-Type: application
 
 Streamable HTTP endpoint at `http://127.0.0.1:3000/api/mcp` (works while `pnpm dev` / `pnpm start` runs).
 `.mcp.json` registers it for Claude Code in this folder (approve it on the next start).
+Full reference — connection, every tool's arguments and results, errors, examples: [docs/mcp.md](docs/mcp.md).
 
 Tools: `get_forecast`, `get_rates`, `list_wallets`, `add_wallet`, `update_wallet`, `delete_wallet`,
 `list_income_sources`, `add_income_source`, `update_income_source`, `delete_income_source`,
